@@ -565,8 +565,8 @@ function renderCart() {
 
   if (rows.length === 0) {
     cartBody.innerHTML = `
-      <div style="text-align:center; padding: 2.5rem 1rem; color: var(--ink-500);">
-        <strong style="display:block; color: var(--ink-900); margin-bottom: 0.35rem;">Keranjang masih kosong</strong>
+      <div class="cart-empty-state">
+        <strong>Keranjang masih kosong</strong>
         Pilih menu lauk frozen favorit Anda di bagian Menu atau Harga Makanan.
       </div>
     `;

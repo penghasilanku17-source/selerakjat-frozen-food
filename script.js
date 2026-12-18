@@ -148,8 +148,17 @@ const MENU_ITEMS = [
 
 const CATEGORY_ORDER = ["Daging Sapi", "Ayam", "Ikan", "Special Menu"];
 
+const CATEGORY_VISUALS = {
+  "Daging Sapi": "assets/dish-4.jpg",
+  Ayam: "assets/dish-3.jpg",
+  Ikan: "assets/dish-6.jpg",
+  "Special Menu": "assets/dish-5.jpg"
+};
+
 let activeCategory = "Semua";
 let searchQuery = "";
+let filteredItems = [...MENU_ITEMS];
+let currentSlideIndex = 0;
 const cart = new Map();
 
 const formatRupiah = (amount) =>
@@ -174,14 +183,62 @@ function showToast(message) {
   }, 2200);
 }
 
-// ==================== MENU RENDERING ====================
-const menuGrid = document.getElementById("menuGrid");
+// ==================== MENU SLIDER RENDERING ====================
+const menuSliderTrack = document.getElementById("menuSliderTrack");
+const menuSliderDots = document.getElementById("menuSliderDots");
+const sliderCounter = document.getElementById("sliderCounter");
+const menuPrevBtn = document.getElementById("menuPrevBtn");
+const menuNextBtn = document.getElementById("menuNextBtn");
 const filterTabs = document.querySelectorAll(".filter-tab");
 const menuSearch = document.getElementById("menuSearch");
 
+function updateSliderUI(index) {
+  const total = filteredItems.length;
+  if (total === 0) {
+    sliderCounter.textContent = "0 / 0";
+    menuPrevBtn.disabled = true;
+    menuNextBtn.disabled = true;
+    return;
+  }
+
+  currentSlideIndex = Math.max(0, Math.min(index, total - 1));
+  sliderCounter.textContent = `${currentSlideIndex + 1} / ${total}`;
+  menuPrevBtn.disabled = currentSlideIndex === 0;
+  menuNextBtn.disabled = currentSlideIndex === total - 1;
+
+  const dots = menuSliderDots.querySelectorAll(".slider-dot");
+  dots.forEach((dot, i) => {
+    dot.classList.toggle("active", i === currentSlideIndex);
+    dot.setAttribute("aria-current", i === currentSlideIndex ? "true" : "false");
+  });
+}
+
+function goToSlide(index, smooth = true) {
+  if (filteredItems.length === 0) return;
+  const clamped = Math.max(0, Math.min(index, filteredItems.length - 1));
+  const slideWidth = menuSliderTrack.clientWidth;
+  menuSliderTrack.scrollTo({
+    left: clamped * slideWidth,
+    behavior: smooth ? "smooth" : "auto"
+  });
+  updateSliderUI(clamped);
+}
+
+function syncSlideCartControls() {
+  document.querySelectorAll("[data-slide-cart-area]").forEach((wrap) => {
+    const id = wrap.dataset.slideCartArea;
+    const qty = cart.get(id) || 0;
+    const qtyBox = wrap.querySelector("[data-slide-qty-box]");
+    const qtyVal = wrap.querySelector("[data-slide-qty-val]");
+    if (!qtyBox || !qtyVal) return;
+    qtyBox.hidden = qty === 0;
+    qtyVal.textContent = qty;
+  });
+}
+
 function renderMenu() {
   const query = searchQuery.trim().toLowerCase();
-  const filtered = MENU_ITEMS.filter((item) => {
+  filteredItems = MENU_ITEMS.filter((item) => {
     const matchCategory = activeCategory === "Semua" || item.category === activeCategory;
     const matchSearch =
       !query ||
@@ -191,41 +248,177 @@ function renderMenu() {
     return matchCategory && matchSearch;
   });
 
-  if (filtered.length === 0) {
-    menuGrid.innerHTML = `
-      <div class="empty-state">
-        <strong>Menu tidak ditemukan.</strong>
-        <p style="margin: 0.35rem 0 0;">Coba kata kunci lain atau pilih kategori "Semua".</p>
+  currentSlideIndex = 0;
+
+  if (filteredItems.length === 0) {
+    menuSliderTrack.innerHTML = `
+      <div class="menu-slide">
+        <div class="empty-state">
+          <strong>Menu tidak ditemukan.</strong>
+          <p style="margin: 0.35rem 0 0;">Coba kata kunci lain atau pilih kategori "Semua".</p>
+        </div>
       </div>
     `;
+    menuSliderDots.innerHTML = "";
+    updateSliderUI(0);
     return;
   }
 
-  menuGrid.innerHTML = filtered
+  menuSliderTrack.innerHTML = filteredItems
+    .map((item, idx) => {
+      const imgSrc = CATEGORY_VISUALS[item.category] || "assets/dish-3.jpg";
+      const orderNo = String(idx + 1).padStart(2, "0");
+      const qtyInCart = cart.get(item.id) || 0;
+      return `
+        <div class="menu-slide">
+          <article class="menu-spotlight-card">
+            <div class="spotlight-visual">
+              <span class="spotlight-index-badge">Menu #${orderNo}</span>
+              <div class="spotlight-photo-wrap">
+                <img src="${imgSrc}" alt="${item.name} - ${item.category}" loading="lazy" />
+              </div>
+              <span class="spotlight-price-ribbon">${formatRupiah(item.price)}</span>
+            </div>
+
+            <div class="spotlight-content">
+              <div>
+                <div class="spotlight-head-row">
+                  <span class="menu-category-tag ${item.category === "Special Menu" ? "special" : ""}">
+                    ${item.category}
+                  </span>
+                  <span class="menu-pack-info">Kemasan Frozen • ${item.shortPrice}</span>
+                </div>
+
+                <h3 class="spotlight-title">${item.name}</h3>
+                <p class="spotlight-desc">${item.desc}</p>
+
+                <div class="spotlight-highlights">
+                  <span class="spotlight-chip"><span class="spotlight-chip-dot"></span>Kemasan Vakum Higienis</span>
+                  <span class="spotlight-chip"><span class="spotlight-chip-dot"></span>Siap Hangat 5 Menit</span>
+                  <span class="spotlight-chip"><span class="spotlight-chip-dot"></span>Bumbu Asli Rumahan</span>
+                </div>
+              </div>
+
+              <div class="spotlight-footer" data-slide-cart-area="${item.id}">
+                <div class="spotlight-price-block">
+                  <small>Harga per Kemasan</small>
+                  <strong>${formatRupiah(item.price)}</strong>
+                </div>
+
+                <div class="spotlight-cta-group">
+                  <div class="slide-qty-pill" data-slide-qty-box ${qtyInCart === 0 ? "hidden" : ""}>
+                    <button type="button" class="qty-btn" data-qty-id="${item.id}" data-delta="-1" aria-label="Kurangi ${item.name}">−</button>
+                    <strong data-slide-qty-val>${qtyInCart}</strong>
+                    <button type="button" class="qty-btn" data-qty-id="${item.id}" data-delta="1" aria-label="Tambah ${item.name}">+</button>
+                  </div>
+
+                  <button type="button" class="btn-add-cart" data-add-id="${item.id}">
+                    + Tambah ke Pesanan
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      `;
+    })
+    .join("");
+
+  menuSliderDots.innerHTML = filteredItems
     .map(
-      (item) => `
-      <article class="menu-card">
-        <div>
-          <div class="menu-card-top">
-            <span class="menu-category-tag ${item.category === "Special Menu" ? "special" : ""}">
-              ${item.category}
-            </span>
-            <span class="menu-price-tag">${formatRupiah(item.price)}</span>
-          </div>
-          <h3>${item.name}</h3>
-          <p>${item.desc}</p>
-        </div>
-        <div class="menu-card-footer">
-          <span class="menu-pack-info">Kemasan Frozen • ${item.shortPrice}</span>
-          <button type="button" class="btn-add-cart" data-add-id="${item.id}">
-            + Tambah
-          </button>
-        </div>
-      </article>
+      (item, idx) => `
+      <button
+        type="button"
+        class="slider-dot ${idx === 0 ? "active" : ""}"
+        data-slide-index="${idx}"
+        aria-label="Lihat produk ${idx + 1}: ${item.name}"
+      ></button>
     `
     )
     .join("");
+
+  menuSliderTrack.scrollTo({ left: 0, behavior: "auto" });
+  updateSliderUI(0);
 }
+
+menuPrevBtn.addEventListener("click", () => goToSlide(currentSlideIndex - 1));
+menuNextBtn.addEventListener("click", () => goToSlide(currentSlideIndex + 1));
+
+menuSliderDots.addEventListener("click", (e) => {
+  const dot = e.target.closest("[data-slide-index]");
+  if (!dot) return;
+  goToSlide(Number(dot.dataset.slideIndex));
+});
+
+let sliderScrollRaf;
+menuSliderTrack.addEventListener(
+  "scroll",
+  () => {
+    if (sliderScrollRaf) cancelAnimationFrame(sliderScrollRaf);
+    sliderScrollRaf = requestAnimationFrame(() => {
+      const width = menuSliderTrack.clientWidth;
+      if (!width || filteredItems.length === 0) return;
+      const idx = Math.round(menuSliderTrack.scrollLeft / width);
+      if (idx !== currentSlideIndex) {
+        updateSliderUI(idx);
+      }
+    });
+  },
+  { passive: true }
+);
+
+// Desktop pointer drag-to-slide support
+let isPointerDown = false;
+let dragStartX = 0;
+let dragStartScroll = 0;
+let didDrag = false;
+
+menuSliderTrack.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch") return;
+  if (e.target.closest("button, a, input")) return;
+  isPointerDown = true;
+  didDrag = false;
+  dragStartX = e.clientX;
+  dragStartScroll = menuSliderTrack.scrollLeft;
+  menuSliderTrack.classList.add("is-dragging");
+});
+
+window.addEventListener("pointermove", (e) => {
+  if (!isPointerDown) return;
+  const dx = e.clientX - dragStartX;
+  if (Math.abs(dx) > 5) didDrag = true;
+  menuSliderTrack.scrollLeft = dragStartScroll - dx;
+});
+
+window.addEventListener("pointerup", () => {
+  if (!isPointerDown) return;
+  isPointerDown = false;
+  menuSliderTrack.classList.remove("is-dragging");
+  const width = menuSliderTrack.clientWidth;
+  if (width > 0 && didDrag) {
+    const targetIdx = Math.round(menuSliderTrack.scrollLeft / width);
+    goToSlide(targetIdx);
+  }
+});
+
+menuSliderTrack.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") {
+    e.preventDefault();
+    goToSlide(currentSlideIndex + 1);
+  } else if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    goToSlide(currentSlideIndex - 1);
+  }
+});
+
+let lastTrackWidth = menuSliderTrack.clientWidth;
+window.addEventListener("resize", () => {
+  const newWidth = menuSliderTrack.clientWidth;
+  if (newWidth && newWidth !== lastTrackWidth) {
+    lastTrackWidth = newWidth;
+    goToSlide(currentSlideIndex, false);
+  }
+});
 
 filterTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
@@ -246,7 +439,7 @@ document.querySelectorAll("[data-jump-category]").forEach((card) => {
     activeCategory = targetCategory;
     filterTabs.forEach((t) => t.classList.toggle("active", t.dataset.category === targetCategory));
     renderMenu();
-    document.getElementById("menuSearch").scrollIntoView({ behavior: "smooth", block: "center" });
+    menuSliderTrack.scrollIntoView({ behavior: "smooth", block: "center" });
   });
 });
 
@@ -307,12 +500,22 @@ function closeCart() {
   cartDrawer.setAttribute("aria-hidden", "true");
 }
 
+const cartTrigger = document.getElementById("cartTrigger");
+const drawerCartSummary = document.getElementById("drawerCartSummary");
+
+function triggerCartBump() {
+  cartTrigger.classList.remove("bump");
+  void cartTrigger.offsetWidth;
+  cartTrigger.classList.add("bump");
+}
+
 function addToCart(itemId) {
   const item = MENU_ITEMS.find((m) => m.id === itemId);
   if (!item) return;
   const current = cart.get(itemId) || 0;
   cart.set(itemId, current + 1);
   renderCart();
+  triggerCartBump();
   showToast(`"${item.name}" ditambahkan ke pesanan`);
 }
 
@@ -354,6 +557,11 @@ function renderCart() {
 
   cartCountEl.textContent = totalItems;
   cartTotalEl.textContent = formatRupiah(totalPrice);
+  cartTrigger.classList.toggle("has-items", totalItems > 0);
+  if (drawerCartSummary) {
+    drawerCartSummary.textContent = `${totalItems} item • ${formatRupiah(totalPrice)}`;
+  }
+  syncSlideCartControls();
 
   if (rows.length === 0) {
     cartBody.innerHTML = `
@@ -408,36 +616,90 @@ document.getElementById("checkoutWaBtn").addEventListener("click", () => {
 });
 
 // ==================== NAVBAR REFERENCES ====================
+const siteHeader = document.getElementById("siteHeader");
 const navMenu = document.getElementById("navMenu");
+const navBackdrop = document.getElementById("navBackdrop");
 const navBoxes = Array.from(document.querySelectorAll(".nav-box-btn"));
-
-// ==================== MOBILE MENU ====================
+const mobilePillLinks = Array.from(document.querySelectorAll(".mobile-pill-link"));
+const mobileNavRailTrack = document.getElementById("mobileNavRailTrack");
 const mobileToggle = document.getElementById("mobileToggle");
+const drawerCartBtn = document.getElementById("drawerCartBtn");
+
+function setMobileNavOpen(open) {
+  navMenu.classList.toggle("open", open);
+  navBackdrop.classList.toggle("open", open);
+  mobileToggle.classList.toggle("is-open", open);
+  mobileToggle.setAttribute("aria-expanded", String(open));
+  if (open) {
+    siteHeader.classList.remove("rail-collapsed");
+  }
+}
+
 mobileToggle.addEventListener("click", () => {
-  const isOpen = navMenu.classList.toggle("open");
-  mobileToggle.setAttribute("aria-expanded", String(isOpen));
+  setMobileNavOpen(!navMenu.classList.contains("open"));
 });
 
+navBackdrop.addEventListener("click", () => setMobileNavOpen(false));
+
 navBoxes.forEach((link) => {
-  link.addEventListener("click", () => {
-    navMenu.classList.remove("open");
-    mobileToggle.setAttribute("aria-expanded", "false");
+  link.addEventListener("click", () => setMobileNavOpen(false));
+});
+
+if (drawerCartBtn) {
+  drawerCartBtn.addEventListener("click", () => {
+    setMobileNavOpen(false);
+    openCart();
   });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (navMenu.classList.contains("open")) setMobileNavOpen(false);
+    if (cartDrawer.classList.contains("open")) closeCart();
+    if (posterModal.classList.contains("open")) {
+      posterModal.classList.remove("open");
+      posterModal.setAttribute("aria-hidden", "true");
+    }
+  }
 });
 
 // ==================== SCROLL BEHAVIOR, ACTIVE LINK & BACK TO TOP ====================
-const siteHeader = document.getElementById("siteHeader");
 const backToTopBtn = document.getElementById("backToTop");
 const sections = Array.from(document.querySelectorAll("main section[id]"));
+let lastScrollY = window.scrollY;
+let lastActiveSectionId = "home";
+
+function centerActiveMobilePill(activePill) {
+  if (!mobileNavRailTrack || !activePill) return;
+  const targetLeft =
+    activePill.offsetLeft - mobileNavRailTrack.clientWidth / 2 + activePill.offsetWidth / 2;
+  mobileNavRailTrack.scrollTo({
+    left: Math.max(0, targetLeft),
+    behavior: "smooth"
+  });
+}
 
 function handleScroll() {
   const scrollY = window.scrollY;
   siteHeader.classList.toggle("scrolled", scrollY > 30);
   backToTopBtn.classList.toggle("visible", scrollY > 320);
 
+  // Dynamic rail collapse when scrolling down on mobile, expand when scrolling up
+  const isMobileViewport = window.innerWidth <= 980;
+  if (isMobileViewport && !navMenu.classList.contains("open")) {
+    if (scrollY > 140 && scrollY > lastScrollY + 6) {
+      siteHeader.classList.add("rail-collapsed");
+    } else if (scrollY < lastScrollY - 6 || scrollY <= 90) {
+      siteHeader.classList.remove("rail-collapsed");
+    }
+  } else {
+    siteHeader.classList.remove("rail-collapsed");
+  }
+  lastScrollY = scrollY;
+
   let currentSectionId = "home";
   for (const sec of sections) {
-    const top = sec.offsetTop - 135;
+    const top = sec.offsetTop - 145;
     if (scrollY >= top) {
       currentSectionId = sec.id;
     }
@@ -446,6 +708,18 @@ function handleScroll() {
   navBoxes.forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.section === currentSectionId);
   });
+
+  let activePillEl = null;
+  mobilePillLinks.forEach((pill) => {
+    const isMatch = pill.dataset.section === currentSectionId;
+    pill.classList.toggle("active", isMatch);
+    if (isMatch) activePillEl = pill;
+  });
+
+  if (currentSectionId !== lastActiveSectionId) {
+    lastActiveSectionId = currentSectionId;
+    centerActiveMobilePill(activePillEl);
+  }
 }
 
 window.addEventListener("scroll", handleScroll, { passive: true });
